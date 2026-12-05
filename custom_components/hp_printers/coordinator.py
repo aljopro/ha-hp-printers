@@ -94,6 +94,9 @@ class HPPrinterDataUpdateCoordinator(DataUpdateCoordinator[PrinterData]):
         self._static_fetched_at = monotonic()
         self._base_interval = update_interval
         self._consecutive_failures = 0
+        # The printer's id in the device registry, set by setup once the
+        # printer is registered. Its sub-devices name it as their parent.
+        self.printer_device_id: str | None = None
 
         super().__init__(
             hass,

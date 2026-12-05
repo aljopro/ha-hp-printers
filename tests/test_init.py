@@ -6,11 +6,15 @@ config-entry manager, so platform forwarding, runtime wiring, retry
 behavior, and state cleanup are all covered end-to-end.
 """
 
+from unittest.mock import patch
+
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
 
 from custom_components.hp_printers.api import HPPrinterConnectionError
+from custom_components.hp_printers.const import DOMAIN
 
 from . import setup_integration
 from .conftest import TEST_SERIAL
@@ -125,6 +129,46 @@ async def test_reload_entry(
 
     assert entry.state is ConfigEntryState.LOADED
     assert hass.states.async_entity_ids("sensor")
+
+
+async def test_sub_devices_link_to_the_printer_device(
+    hass: HomeAssistant,
+    enable_custom_integrations,
+    mock_config_entry,
+    mock_ledm_client,
+):
+    """Every sub-device hangs off the printer, linked by device id.
+
+    No device is registered with the deprecated ``via_device`` identifier,
+    which Home Assistant reports from 2026.11 and ignores from 2027.8.
+    """
+    entry = mock_config_entry
+    device_registry = dr.async_get(hass)
+    calls = []
+    original = device_registry.async_get_or_create
+
+    def spy(**kwargs):
+        calls.append(kwargs)
+        return original(**kwargs)
+
+    with patch.object(device_registry, "async_get_or_create", side_effect=spy):
+        await setup_integration(hass, entry)
+
+    assert calls, "expected setup to register devices"
+    assert all("via_device" not in kwargs for kwargs in calls)
+
+    printer = device_registry.async_get_device(identifiers={(DOMAIN, TEST_SERIAL)})
+    assert printer is not None
+    assert printer.name == entry.title
+    assert printer.via_device_id is None
+
+    children = [
+        device
+        for device in dr.async_entries_for_config_entry(device_registry, entry.entry_id)
+        if device.id != printer.id
+    ]
+    assert children, "expected scanner, copier or cartridge sub-devices"
+    assert all(device.via_device_id == printer.id for device in children)
 
 
 async def test_unique_id_is_serial(

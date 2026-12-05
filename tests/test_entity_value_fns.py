@@ -490,3 +490,34 @@ def test_consumable_sensor_handles_cartridge_disappearing() -> None:
     assert level.native_value is None
     assert level.extra_state_attributes is None
     assert pages.extra_state_attributes is None
+
+
+def test_sub_devices_name_the_printer_by_device_id() -> None:
+    """Scanner, copier and cartridge devices link to the printer's device id.
+
+    They used to name it by identifier with ``via_device``, which Home
+    Assistant deprecates in 2026.11 and stops honouring in 2027.8.
+    """
+    coordinator = FakeCoordinator(
+        make_product_info(),
+        make_printer_data(consumables={"K": make_consumable()}),
+    )
+
+    printer = HPPrinterSensor(coordinator, PRINTER_SENSORS[0])
+    subunit = next(d for d in PRINTER_SENSORS if d.subunit is not None)
+    scanner = HPSubunitSensor(
+        coordinator, subunit, subunit.subunit, SUBUNIT_LABELS[subunit.subunit]
+    )
+    cartridge = HPConsumableSensor(coordinator, CONSUMABLE_SENSORS[0], "K")
+    cartridge_status = HPConsumableBinarySensor(
+        coordinator, CONSUMABLE_BINARY_SENSORS[0], "K"
+    )
+
+    for entity in (scanner, cartridge, cartridge_status):
+        device_info = entity.device_info
+        assert device_info["via_device_id"] == "printer-device-id"
+        assert "via_device" not in device_info
+
+    # The printer is the top of the tree and links to nothing.
+    assert "via_device_id" not in printer.device_info
+    assert "via_device" not in printer.device_info
