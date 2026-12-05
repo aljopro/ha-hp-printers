@@ -9,6 +9,31 @@ from .coordinator import HPPrinterDataUpdateCoordinator
 from .models import Consumable
 
 
+def printer_serial(coordinator: HPPrinterDataUpdateCoordinator) -> str:
+    """Return the identifier the printer's device is keyed by."""
+    return coordinator.product_info.serial_number or coordinator.config_entry.entry_id
+
+
+def printer_device_info(coordinator: HPPrinterDataUpdateCoordinator) -> DeviceInfo:
+    """Return the device info of the printer itself.
+
+    Setup registers the printer from this before any entity is added, so the
+    scanner, copier and cartridge sub-devices can point at it by device id.
+    """
+    info = coordinator.product_info
+    return DeviceInfo(
+        identifiers={(DOMAIN, printer_serial(coordinator))},
+        configuration_url=coordinator.client.base_url,
+        manufacturer=MANUFACTURER,
+        model=info.make_and_model,
+        model_id=info.product_number,
+        serial_number=info.serial_number,
+        name=coordinator.config_entry.title,
+        # The firmware build date is the only version marker LEDM exposes.
+        sw_version=info.firmware_date,
+    )
+
+
 class HPPrinterEntity(CoordinatorEntity[HPPrinterDataUpdateCoordinator]):
     """An entity belonging to the printer itself."""
 
@@ -23,21 +48,8 @@ class HPPrinterEntity(CoordinatorEntity[HPPrinterDataUpdateCoordinator]):
         super().__init__(coordinator)
         self.entity_description = description
 
-        info = coordinator.product_info
-        serial = info.serial_number or coordinator.config_entry.entry_id
-
-        self._attr_unique_id = f"{serial}_{description.key}"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, serial)},
-            configuration_url=coordinator.client.base_url,
-            manufacturer=MANUFACTURER,
-            model=info.make_and_model,
-            model_id=info.product_number,
-            serial_number=info.serial_number,
-            name=coordinator.config_entry.title,
-            # The firmware build date is the only version marker LEDM exposes.
-            sw_version=info.firmware_date,
-        )
+        self._attr_unique_id = f"{printer_serial(coordinator)}_{description.key}"
+        self._attr_device_info = printer_device_info(coordinator)
 
 
 class HPSubunitEntity(CoordinatorEntity[HPPrinterDataUpdateCoordinator]):
@@ -62,12 +74,12 @@ class HPSubunitEntity(CoordinatorEntity[HPPrinterDataUpdateCoordinator]):
         self.entity_description = description
 
         info = coordinator.product_info
-        printer_serial = info.serial_number or coordinator.config_entry.entry_id
+        serial = printer_serial(coordinator)
 
-        self._attr_unique_id = f"{printer_serial}_{description.key}"
+        self._attr_unique_id = f"{serial}_{description.key}"
         self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, f"{printer_serial}_{subunit}")},
-            via_device=(DOMAIN, printer_serial),
+            identifiers={(DOMAIN, f"{serial}_{subunit}")},
+            via_device_id=coordinator.printer_device_id,
             manufacturer=MANUFACTURER,
             model=info.make_and_model,
             name=f"{coordinator.config_entry.title} {subunit_label}",
@@ -95,8 +107,7 @@ class HPConsumableEntity(CoordinatorEntity[HPPrinterDataUpdateCoordinator]):
         self.entity_description = description
         self.label_code = label_code
 
-        info = coordinator.product_info
-        printer_serial = info.serial_number or coordinator.config_entry.entry_id
+        serial = printer_serial(coordinator)
         consumable = self.consumable
 
         colour = (consumable.color_name if consumable else None) or label_code
@@ -109,10 +120,10 @@ class HPConsumableEntity(CoordinatorEntity[HPPrinterDataUpdateCoordinator]):
             kind.strip().lower().replace(" ", ""), DEFAULT_CONSUMABLE_NOUN
         )
 
-        self._attr_unique_id = f"{printer_serial}_{label_code}_{description.key}"
+        self._attr_unique_id = f"{serial}_{label_code}_{description.key}"
         self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, f"{printer_serial}_{label_code}")},
-            via_device=(DOMAIN, printer_serial),
+            identifiers={(DOMAIN, f"{serial}_{label_code}")},
+            via_device_id=coordinator.printer_device_id,
             manufacturer=(consumable.brand if consumable else None) or MANUFACTURER,
             model=consumable.part_number if consumable else None,
             serial_number=consumable.serial_number if consumable else None,

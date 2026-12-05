@@ -49,6 +49,7 @@ class FakeCoordinator:
         self.data = data
         self.client = FakeClient()
         self.config_entry = FakeConfigEntry()
+        self.printer_device_id = "printer-device-id"
 
 
 def make_product_info(**overrides: Any) -> ProductInfo:
